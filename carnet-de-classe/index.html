@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src https://yam-iamax.onrender.com wss://yam-iamax.onrender.com https://miamax6.metered.live; manifest-src blob:; media-src blob: mediastream:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src https://yam-iamax.onrender.com wss://yam-iamax.onrender.com https://miamax6.metered.live https://*.metered.live https://*.metered.ca; manifest-src blob:; media-src blob: mediastream:; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -291,6 +291,7 @@ body.locked .hd,body.locked main{display:none}
 .sy-qr{width:200px;margin:0 auto 10px;background:#fff;padding:8px;border-radius:10px}.sy-qr svg{width:100%;height:auto;display:block}
 .sy-in{text-align:center;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:24px;letter-spacing:.15em;text-transform:uppercase}
 .sy-st{color:var(--ink2)}
+.diag{white-space:pre-wrap;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;background:var(--surface2);border-radius:8px;padding:10px;margin:8px 0;color:var(--ink);-webkit-user-select:text;user-select:text}
 
 /* ===== Impression / PDF ===== */
 #print{display:none}
@@ -1011,6 +1012,7 @@ function panelSet(){
       return '<button class="'+(U.theme===o[0]?'on':'')+'" data-a="settheme" data-v="'+o[0]+'">'+o[1]+'</button>';}).join('')+'</div></div>';
   h+='<div class="sec"><h2>Synchro entre appareils</h2><p class="sub">Copie directe et chiffrée d’un appareil à l’autre (Wi-Fi ou 4G). Rien n’est stocké en ligne.</p>'+
     '<div class="row2"><button class="btn pri" data-a="sync-send">'+ic('up')+'Envoyer</button><button class="btn pri" data-a="sync-recv">'+ic('down')+'Recevoir</button>'+
+    '<button class="btn" data-a="conn-test">Tester la connexion</button>'+
     (hasBackup()?'<button class="btn del" data-a="undo-sync">'+ic('undo')+'Annuler la dernière synchro</button>':'')+'</div></div>';
   h+='<div class="sec"><h2>Sauvegardes</h2><p class="sub">Fichier chiffré avec ton mot de passe. Range-le sur Nuage (apps.education.fr). Dernier export : <b>'+(U.lastExport?new Date(U.lastExport).toLocaleDateString('fr-FR',{day:'numeric',month:'long',year:'numeric'}):'jamais')+'</b>.</p>'+
     '<div class="row2"><button class="btn" data-a="export">'+ic('down')+'Exporter</button>'+
@@ -1411,6 +1413,12 @@ document.addEventListener('click',function(e){
     case 'sync-retry': syncRecvStart(lastRecvCode); break;
     case 'sync-go': lastRecvCode=(document.getElementById('syCode')||{}).value||''; syncRecvStart(lastRecvCode); break;
     case 'sync-scan': startScan(); break;
+    case 'conn-test': syncStop(); connTest(); break;
+    case 'diag-copy':
+      var dt=window.__diag||'';
+      if(navigator.clipboard&&navigator.clipboard.writeText) navigator.clipboard.writeText(dt).then(function(){t.textContent='Copié ✓';},function(){t.textContent='Copie impossible';});
+      else t.textContent='Copie impossible : sélectionne le texte';
+      break;
     case 'sync-cancel': syncStop(); closeModal(); break;
     case 'undo-sync': undoLastSync(); break;
     case 'rx-merge': applyReceived('merge'); break;
@@ -1762,13 +1770,83 @@ var ICE_FALLBACK=[{urls:'stun:stun.relay.metered.ca:80'}];
 var SYNC_ALPHA='ABCDEFGHJKMNPQRSTUVWXYZ23456789', CHUNK=16000;
 var sync={};
 function genCode(){var a=rnd(6),s='';for(var i=0;i<6;i++)s+=SYNC_ALPHA[a[i]%SYNC_ALPHA.length];return s;}
-function getIce(){
-  if(sync.ice) return Promise.resolve(sync.ice);
+var iceInfo={src:'?',n:0,err:''};
+function getIce(force){
+  if(sync.ice&&!force) return Promise.resolve(sync.ice);
   var ctl=window.AbortController?new AbortController():null, t=setTimeout(function(){if(ctl)ctl.abort();},10000);
-  return fetch(TURN_API,{signal:ctl?ctl.signal:undefined,cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'})
-    .then(function(r){return r.json();})
-    .then(function(a){clearTimeout(t); if(Array.isArray(a)&&a.length){sync.ice=a; return a;} return ICE_FALLBACK;})
-    .catch(function(){clearTimeout(t); return ICE_FALLBACK;});
+  return fetch(TURN_API,{signal:ctl?ctl.signal:undefined,cache:'no-store',credentials:'omit',referrerPolicy:'strict-origin'})
+    .then(function(r){ if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); })
+    .then(function(a){
+      clearTimeout(t);
+      if(Array.isArray(a)&&a.length){
+        var turn=a.filter(function(x){return /turns?:/.test(JSON.stringify(x.urls||''));}).length;
+        sync.ice=a; iceInfo={src:'metered',n:a.length,turn:turn,err:''}; return a;
+      }
+      iceInfo={src:'secours',n:ICE_FALLBACK.length,turn:0,err:'réponse vide'}; return ICE_FALLBACK;
+    })
+    .catch(function(e){ clearTimeout(t); iceInfo={src:'secours',n:ICE_FALLBACK.length,turn:0,err:String(e&&e.message||e)}; return ICE_FALLBACK; });
+}
+/* ---------- Diagnostic de connexion ---------- */
+function browserName(){
+  var u=navigator.userAgent||'';
+  var b=/Edg\//.test(u)?'Edge':/Firefox\//.test(u)?'Firefox':/CriOS|Chrome\//.test(u)?(navigator.brave?'Brave':'Chrome'):/Safari\//.test(u)?'Safari':'?';
+  var o=/Android/.test(u)?'Android':/iPhone|iPad|iPod/.test(u)?'iOS':/Windows/.test(u)?'Windows':/Mac OS X/.test(u)?'macOS':/Linux/.test(u)?'Linux':'?';
+  return b+' / '+o;
+}
+function statsSummary(pc){
+  if(!pc||!pc.getStats) return Promise.resolve(null);
+  return pc.getStats().then(function(st){
+    var loc={}, rem={}, pairs=[];
+    st.forEach(function(r){
+      if(r.type==='local-candidate') loc[r.candidateType]=(loc[r.candidateType]||0)+1;
+      if(r.type==='remote-candidate') rem[r.candidateType]=(rem[r.candidateType]||0)+1;
+      if(r.type==='candidate-pair') pairs.push(r.state);
+    });
+    return {loc:loc,rem:rem,pairs:pairs,ice:pc.iceConnectionState,conn:pc.connectionState,gather:pc.iceGatheringState};
+  }).catch(function(){return null;});
+}
+function fmtTypes(o){ if(!o) return '–'; var k=['host','srflx','prflx','relay'].filter(function(x){return o[x];}); return k.length?k.map(function(x){return x+'×'+o[x];}).join(', '):'aucun'; }
+function diagText(extra,st){
+  var L=['Carnet de classe — diagnostic synchro',
+    'Date : '+new Date().toLocaleString('fr-FR'),
+    'Navigateur : '+browserName(),
+    'Page : '+location.protocol+'//'+location.host,
+    'Relais TURN : '+(iceInfo.src==='metered'?'obtenus ('+iceInfo.turn+' TURN sur '+iceInfo.n+')':'NON obtenus'+(iceInfo.err?' ('+iceInfo.err+')':''))];
+  if(extra) L=L.concat(extra);
+  if(st){
+    L.push('État ICE : '+st.ice+' / connexion : '+st.conn+' / collecte : '+st.gather);
+    L.push('Candidats locaux : '+fmtTypes(st.loc));
+    L.push('Candidats distants : '+fmtTypes(st.rem));
+    var pc={}; st.pairs.forEach(function(x){pc[x]=(pc[x]||0)+1;});
+    L.push('Paires testées : '+(st.pairs.length?Object.keys(pc).map(function(k){return k+'×'+pc[k];}).join(', '):'aucune'));
+  }
+  return L.join('\n');
+}
+function diagBlock(txt){
+  window.__diag=txt;
+  return '<details class="fold" open><summary>Détails techniques</summary><pre class="diag">'+esc(txt)+'</pre>'+
+    '<button class="btn sm" data-a="diag-copy">Copier le diagnostic</button></details>';
+}
+function connTest(){
+  openModal('<h2>Tester la connexion</h2><p class="sy-st"><span class="spin"></span>Test en cours (environ 10 s)…</p><div class="acts"><button class="btn" data-a="close">Fermer</button></div>');
+  if(!window.RTCPeerConnection){ openModal('<h2>Tester la connexion</h2><div class="note red">'+esc(SYNC_ERR.browser)+'</div><div class="acts"><button class="btn" data-a="close">Fermer</button></div>'); return; }
+  getIce(true).then(function(ice){
+    var pc=new RTCPeerConnection({iceServers:ice}), types={}, done=false;
+    pc.createDataChannel('test');
+    pc.onicecandidate=function(e){ if(e.candidate){ var m=/ typ (\w+)/.exec(e.candidate.candidate); if(m) types[m[1]]=(types[m[1]]||0)+1; } else finish(); };
+    pc.createOffer().then(function(o){return pc.setLocalDescription(o);}).catch(finish);
+    setTimeout(finish,9000);
+    function finish(){
+      if(done) return; done=true; try{pc.close();}catch(e){}
+      var v, ok=false;
+      if(types.relay){ v='Relais TURN joignable : la synchro doit fonctionner, même en 4G.'; ok=true; }
+      else if(iceInfo.src!=='metered') v='Impossible d’obtenir les relais TURN (Metered). Sans relais, la synchro échoue souvent.';
+      else if(types.srflx) v='Relais TURN obtenus mais injoignables depuis ce réseau ou ce navigateur. Essaie un autre réseau ou un autre navigateur.';
+      else v='Ni relais ni adresse publique : le réseau ou le navigateur bloque WebRTC (pare-feu, VPN, réglage de confidentialité du navigateur).';
+      var txt=diagText(['Test : candidats obtenus = '+fmtTypes(types)],null);
+      openModal('<h2>Tester la connexion</h2><div class="note '+(ok?'blue':'red')+'">'+esc(v)+'</div>'+diagBlock(txt)+'<div class="acts"><button class="btn" data-a="close">Fermer</button></div>');
+    }
+  });
 }
 function peerCfg(ice){return {host:PEER_SRV.host,port:PEER_SRV.port,secure:PEER_SRV.secure,path:PEER_SRV.path,debug:0,config:{iceServers:ice,iceCandidatePoolSize:4}};}
 var SYNC_ERR={
@@ -1793,11 +1871,19 @@ function syncView(html){openModal('<h2>'+(sync.role==='send'?'Envoyer':'Recevoir
   '<div class="acts"><button class="btn" data-a="sync-cancel">'+(sync.done?'Fermer':'Annuler')+'</button></div>');}
 function syncFail(kind){
   if(sync.done) return;
-  sync.done=true; var role=sync.role; syncTimers();
-  try{ if(sync.peer) sync.peer.destroy(); }catch(e){}
-  sync.peer=null; sync.role=role;
-  syncView('<div class="note red">'+esc(SYNC_ERR[kind]||SYNC_ERR.network)+'</div>'+
-    '<div class="acts" style="justify-content:flex-start"><button class="btn pri" data-a="'+(role==='send'?'sync-send':(lastRecvCode?'sync-retry':'sync-recv'))+'">Réessayer</button>'+(role==='recv'?'<button class="btn" data-a="sync-recv">Autre code</button>':'')+'</div>');
+  sync.done=true; var role=sync.role, peer=sync.peer, conn=sync.conn, att=sync.attempt||0; syncTimers();
+  var pc=conn&&conn.peerConnection;
+  var t0=setTimeout(show,2000), shown=false;
+  statsSummary(pc).then(function(st){ clearTimeout(t0); show(st); });
+  function show(st){
+    if(shown) return; shown=true;
+    try{ if(peer) peer.destroy(); }catch(e){}
+    sync.peer=null; sync.role=role;
+    var txt=diagText(['Rôle : '+(role==='send'?'envoi':'réception')+' · erreur : '+kind+' · essai '+(att+1)],st||null);
+    syncView('<div class="note red">'+esc(SYNC_ERR[kind]||SYNC_ERR.network)+'</div>'+
+      '<div class="acts" style="justify-content:flex-start"><button class="btn pri" data-a="'+(role==='send'?'sync-send':(lastRecvCode?'sync-retry':'sync-recv'))+'">Réessayer</button>'+(role==='recv'?'<button class="btn" data-a="sync-recv">Autre code</button>':'')+
+      '<button class="btn" data-a="conn-test">Tester la connexion</button></div>'+diagBlock(txt));
+  }
 }
 function errKind(err){
   var t=err&&err.type;
@@ -1897,6 +1983,7 @@ function syncRecvStart(code,attempt){
       clearTimeout(sync.t1);
       syncView('<p class="sy-st"><span class="spin"></span>Liaison avec l’autre appareil…</p>');
       var conn=peer.connect('carnet-'+code,{reliable:true,serialization:'json'}); sync.conn=conn;
+      sync.attempt=attempt;
       sync.t2=setTimeout(function(){
         if(attempt<1&&!sync.done){ try{peer.destroy();}catch(e){} syncRecvStart(code,attempt+1); return; }
         syncFail('p2p');
