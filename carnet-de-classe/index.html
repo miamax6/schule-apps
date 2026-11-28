@@ -366,7 +366,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
 (function(){
 'use strict';
 /* ================= Données (chiffrées) =================
-   Stockage local : AES-256-GCM, clé dérivée du code par PBKDF2-SHA256 (600 000 itérations).
+   Stockage local : AES-256-GCM, clé dérivée du mot de passe par PBKDF2-SHA256 (600 000 itérations).
    Rien n'est stocké en clair, rien n'est envoyé ailleurs que vers l'autre appareil lors d'une synchro. */
 var LKEY='carnet-v2', OLDKEY='suivi-classe-v1', BKEY='carnet-v2-secours', UIKEY='carnet-ui';
 var PBKDF2_IT=600000, MIN_CODE=8, LOCK_AFTER=10*60*1000, EXPORT_EVERY=7*864e5;
@@ -438,9 +438,9 @@ function sameSalt(env){return SALT&&env.salt===b64e(SALT)&&env.it===IT;}
 /* Déchiffre une enveloppe : avec la clé de cet appareil si possible, sinon en demandant le code. */
 function openEnv(env,title,cb){
   function ask(err){
-    uiPrompt(title||'Code de chiffrement',(err?'Code incorrect. ':'')+'Saisis le code utilisé sur l’appareil d’origine de ces données.','',function(code){
+    uiPrompt(title||'Mot de passe',(err?'Mot de passe incorrect. ':'')+'Saisis le mot de passe de l’appareil d’origine de ces données.','',function(code){
       if(code==null) return;
-      busy('Vérification du code…');
+      busy('Vérification du mot de passe…');
       deriveKey(code,b64d(env.salt),env.it).then(function(k){return decryptEnv(env,k);})
         .then(function(doc){busy(false); cb(doc);},function(){busy(false); ask(true);});
     },'Déchiffrer',null,true);
@@ -1005,7 +1005,7 @@ function panelSet(){
   h+='<div class="sec"><h2>Synchro entre appareils</h2><p class="sub">Copie directe et chiffrée d’un appareil à l’autre (Wi-Fi ou 4G). Rien n’est stocké en ligne.</p>'+
     '<div class="row2"><button class="btn pri" data-a="sync-send">'+ic('up')+'Envoyer</button><button class="btn pri" data-a="sync-recv">'+ic('down')+'Recevoir</button>'+
     (hasBackup()?'<button class="btn del" data-a="undo-sync">'+ic('undo')+'Annuler la dernière synchro</button>':'')+'</div></div>';
-  h+='<div class="sec"><h2>Sauvegardes</h2><p class="sub">Fichier chiffré avec ton code. Range-le sur Nuage (apps.education.fr). Dernier export : <b>'+(U.lastExport?new Date(U.lastExport).toLocaleDateString('fr-FR',{day:'numeric',month:'long',year:'numeric'}):'jamais')+'</b>.</p>'+
+  h+='<div class="sec"><h2>Sauvegardes</h2><p class="sub">Fichier chiffré avec ton mot de passe. Range-le sur Nuage (apps.education.fr). Dernier export : <b>'+(U.lastExport?new Date(U.lastExport).toLocaleDateString('fr-FR',{day:'numeric',month:'long',year:'numeric'}):'jamais')+'</b>.</p>'+
     '<div class="row2"><button class="btn" data-a="export">'+ic('down')+'Exporter</button>'+
     '<button class="btn" data-a="import">'+ic('up')+'Importer</button>'+
     '<button class="btn" data-a="expcsv">'+ic('table')+'Totaux (.csv)</button>'+
@@ -1013,7 +1013,7 @@ function panelSet(){
     '<p class="hint">Les exports .csv et PDF ne sont pas chiffrés : ne les envoie pas par mail et ne les laisse pas traîner.</p></div>';
   h+='<div class="sec"><h2>Sécurité et confidentialité</h2><p class="sub">Données chiffrées sur cet appareil. Verrouillage automatique après 10 min en arrière-plan.</p>'+
     '<div class="row2"><button class="btn" data-a="welcome">'+ic('shield')+'Règles de confidentialité</button>'+
-    '<button class="btn" data-a="chcode">'+ic('lock')+'Changer le code</button>'+
+    '<button class="btn" data-a="chcode">'+ic('lock')+'Changer le mot de passe</button>'+
     '<button class="btn" data-a="lock">'+ic('lock')+'Verrouiller</button>'+
     '<button class="btn del" data-a="wipe">'+ic('trash')+'Tout effacer</button></div></div>';
   h+='<div class="sec"><h2>Installer l’application</h2><p class="sub">Comment l’ajouter à l’écran d’accueil ou au bureau.</p>'+
@@ -1392,7 +1392,7 @@ document.addEventListener('click',function(e){
     case 'lk-setup': doSetup(); break;
     case 'lk-open': doUnlock(); break;
     case 'lk-forgot':
-      openModal('<h2>Code oublié</h2><p>Sans le code, les données de cet appareil ne peuvent pas être déchiffrées. Personne ne peut les récupérer.</p><p>Tu peux tout effacer et repartir de zéro, puis importer un export (avec le code de cet export) ou recevoir les données d’un autre appareil.</p><div class="acts"><button class="btn" data-a="close">Retour</button><button class="btn red" data-a="wipe">Tout effacer</button></div>'); break;
+      openModal('<h2>Mot de passe oublié</h2><p>Sans le mot de passe, les données de cet appareil ne peuvent pas être déchiffrées. Personne ne peut les récupérer.</p><p>Tu peux tout effacer et repartir de zéro, puis importer un export (avec le mot de passe de cet export) ou recevoir les données d’un autre appareil.</p><div class="acts"><button class="btn" data-a="close">Retour</button><button class="btn red" data-a="wipe">Tout effacer</button></div>'); break;
     case 'lock': lockNow(); break;
     case 'chcode': changeCode(); break;
     case 'cc-ok': doChangeCode(); break;
@@ -1541,7 +1541,7 @@ function firstRunInstallNotice(){
   },1200);
 }
 
-/* ================= Verrouillage / code ================= */
+/* ================= Verrouillage / mot de passe ================= */
 function busy(msg){
   var b=document.getElementById('busy');
   if(!msg){b.hidden=true; return;}
@@ -1555,19 +1555,19 @@ function lockHTML(mode,err){
   }
   if(mode==='setup'){
     h+='<div class="note blue" style="margin:14px 0"><b>Confidentialité.</b> '+esc(WELCOME)+'</div>'+
-      '<p class="lk-p">'+(mig?'Tes données actuelles vont être <b>chiffrées</b> avec ce code. ':'Toutes les données seront <b>chiffrées</b> avec ce code. ')+
-      'Choisis un code d’au moins '+MIN_CODE+' caractères.</p>'+
-      '<input class="f" id="lkA" type="password" autocomplete="new-password" placeholder="Code (8 caractères minimum)">'+
-      '<input class="f" id="lkB" type="password" autocomplete="new-password" placeholder="Confirmer le code" style="margin-top:8px">'+
-      '<p class="lk-warn">Code oublié = données perdues. Personne ne peut le récupérer, pas même le développeur.</p>'+
+      '<p class="lk-p">'+(mig?'Tes données actuelles vont être <b>chiffrées</b> avec ce mot de passe. ':'Toutes les données seront <b>chiffrées</b> avec ce mot de passe. ')+
+      'Choisis un mot de passe d’au moins '+MIN_CODE+' caractères.</p>'+
+      '<input class="f" id="lkA" type="password" autocomplete="new-password" placeholder="Mot de passe (8 caractères minimum)">'+
+      '<input class="f" id="lkB" type="password" autocomplete="new-password" placeholder="Confirmer le mot de passe" style="margin-top:8px">'+
+      '<p class="lk-warn">Mot de passe oublié = données perdues. Personne ne peut le récupérer, pas même le développeur.</p>'+
       (err?'<p class="lk-err">'+esc(err)+'</p>':'')+
-      '<button class="btn pri" data-a="lk-setup" style="width:100%;margin-top:10px">'+(mig?'Chiffrer mes données':'Créer mon code')+'</button>';
+      '<button class="btn pri" data-a="lk-setup" style="width:100%;margin-top:10px">'+(mig?'Chiffrer mes données':'Créer mon mot de passe')+'</button>';
   } else {
-    h+='<p class="lk-p">Données chiffrées. Saisis ton code.</p>'+
-      '<input class="f" id="lkA" type="password" autocomplete="current-password" placeholder="Code">'+
+    h+='<p class="lk-p">Données chiffrées. Saisis ton mot de passe.</p>'+
+      '<input class="f" id="lkA" type="password" autocomplete="current-password" placeholder="Mot de passe">'+
       (err?'<p class="lk-err">'+esc(err)+'</p>':'')+
       '<button class="btn pri" data-a="lk-open" style="width:100%;margin-top:10px">Déverrouiller</button>'+
-      '<button class="btn sm" data-a="lk-forgot" style="width:100%;margin-top:14px;border:0;background:none;color:var(--ink3)">Code oublié ?</button>';
+      '<button class="btn sm" data-a="lk-forgot" style="width:100%;margin-top:14px;border:0;background:none;color:var(--ink3)">Mot de passe oublié ?</button>';
   }
   return h+'</div>';
 }
@@ -1587,8 +1587,8 @@ function startApp(){
 }
 function doSetup(){
   var a=document.getElementById('lkA').value, b=document.getElementById('lkB').value;
-  if(a.length<MIN_CODE) return showLock('setup','Le code doit faire au moins '+MIN_CODE+' caractères.');
-  if(a!==b) return showLock('setup','Les deux codes ne sont pas identiques.');
+  if(a.length<MIN_CODE) return showLock('setup','Le mot de passe doit faire au moins '+MIN_CODE+' caractères.');
+  if(a!==b) return showLock('setup','Les deux mots de passe ne sont pas identiques.');
   busy('Chiffrement…');
   var old=localStorage.getItem(OLDKEY), salt=rnd(16);
   deriveKey(a,salt,PBKDF2_IT).then(function(k){
@@ -1619,13 +1619,13 @@ function doUnlock(){
   var a=document.getElementById('lkA').value; if(!a) return;
   var env; try{ env=JSON.parse(localStorage.getItem(LKEY)); }catch(e){}
   if(!isEnv(env)) return showLock('unlock','Données illisibles.');
-  busy('Vérification du code…');
+  busy('Vérification du mot de passe…');
   var salt=b64d(env.salt), key;
   deriveKey(a,salt,env.it).then(function(k){key=k; return decryptEnv(env,k);}).then(function(doc){
     CK=key; SALT=salt; IT=env.it;
     S=doc.state||blankState(); META=doc.meta||{}; normalize();
     busy(false); startApp();
-  },function(){ busy(false); showLock('unlock','Code incorrect.'); });
+  },function(){ busy(false); showLock('unlock','Mot de passe incorrect.'); });
 }
 function lockNow(){
   if(!unlocked) return;
@@ -1641,23 +1641,23 @@ document.addEventListener('visibilitychange',function(){
 });
 window.addEventListener('pagehide',function(){ if(unlocked) persist(); });
 function changeCode(){
-  openModal('<h2>Changer le code</h2><p>Code oublié = données perdues : note-le dans un endroit sûr.</p>'+
-    '<input class="f" id="ccOld" type="password" autocomplete="current-password" placeholder="Code actuel">'+
-    '<input class="f" id="ccA" type="password" autocomplete="new-password" placeholder="Nouveau code ('+MIN_CODE+' caractères min.)" style="margin-top:8px">'+
-    '<input class="f" id="ccB" type="password" autocomplete="new-password" placeholder="Confirmer le nouveau code" style="margin-top:8px">'+
+  openModal('<h2>Changer le mot de passe</h2><p>Mot de passe oublié = données perdues : note-le dans un endroit sûr.</p>'+
+    '<input class="f" id="ccOld" type="password" autocomplete="current-password" placeholder="Mot de passe actuel">'+
+    '<input class="f" id="ccA" type="password" autocomplete="new-password" placeholder="Nouveau mot de passe ('+MIN_CODE+' caractères min.)" style="margin-top:8px">'+
+    '<input class="f" id="ccB" type="password" autocomplete="new-password" placeholder="Confirmer le nouveau mot de passe" style="margin-top:8px">'+
     '<p class="lk-err" id="ccErr"></p><div class="acts"><button class="btn" data-a="close">Annuler</button><button class="btn pri" data-a="cc-ok">Changer</button></div>');
 }
 function doChangeCode(){
   var o=document.getElementById('ccOld').value, a=document.getElementById('ccA').value, b=document.getElementById('ccB').value, er=document.getElementById('ccErr');
-  if(a.length<MIN_CODE){er.textContent='Le nouveau code doit faire au moins '+MIN_CODE+' caractères.';return;}
-  if(a!==b){er.textContent='Les deux nouveaux codes ne sont pas identiques.';return;}
+  if(a.length<MIN_CODE){er.textContent='Le nouveau mot de passe doit faire au moins '+MIN_CODE+' caractères.';return;}
+  if(a!==b){er.textContent='Les deux nouveaux mots de passe ne sont pas identiques.';return;}
   busy('Vérification…');
   var env=JSON.parse(localStorage.getItem(LKEY));
   deriveKey(o,b64d(env.salt),env.it).then(function(k){return decryptEnv(env,k);}).then(function(){
     var salt=rnd(16);
     return deriveKey(a,salt,PBKDF2_IT).then(function(k){ CK=k; SALT=salt; IT=PBKDF2_IT; return persist(); });
-  }).then(function(){ busy(false); closeModal(); uiAlert('Code changé. Pense à faire un nouvel export : les anciens exports gardent l’ancien code.'); },
-  function(){ busy(false); er.textContent='Code actuel incorrect.'; });
+  }).then(function(){ busy(false); closeModal(); uiAlert('Mot de passe changé. Pense à faire un nouvel export : les anciens exports gardent l’ancien mot de passe.'); },
+  function(){ busy(false); er.textContent='Mot de passe actuel incorrect.'; });
 }
 function wipeAll(){
   uiPrompt('Tout effacer','Toutes les données de cet appareil seront supprimées définitivement. Écris EFFACER pour confirmer.','',function(v){
@@ -1670,7 +1670,7 @@ function wipeAll(){
 function welcomeDialog(){
   openModal('<h2>Confidentialité</h2><p style="color:var(--ink);font-size:16px">'+esc(WELCOME)+'</p>'+
     '<ul style="color:var(--ink2);font-size:14px;padding-left:18px;margin:8px 0 0">'+
-    '<li>Données chiffrées sur l’appareil (AES-256, clé dérivée de ton code).</li>'+
+    '<li>Données chiffrées sur l’appareil (AES-256, clé dérivée de ton mot de passe).</li>'+
     '<li>Rien n’est stocké en ligne : ni Google, ni Microsoft, ni serveur privé.</li>'+
     '<li>Aucune mesure d’audience. Seule la synchro utilise le réseau, et les données y passent chiffrées.</li></ul>'+
     '<div class="acts"><button class="btn pri" data-a="close">J’ai compris</button></div>');
@@ -1688,7 +1688,7 @@ function undoLastSync(){
   var b; try{b=JSON.parse(localStorage.getItem(BKEY));}catch(e){}
   if(!b||!isEnv(b.env)){uiAlert('Aucune copie de secours disponible.');return;}
   uiConfirm('Revenir à l’état d’avant la dernière réception ('+new Date(b.at).toLocaleString('fr-FR')+') ? Les modifications faites depuis seront perdues.',function(){
-    openEnv(b.env,'Code de la copie de secours',function(doc){
+    openEnv(b.env,'Mot de passe de la copie de secours',function(doc){
       S=doc.state||blankState(); META=doc.meta||{}; normalize(); undoStack=[];
       persist().then(function(){ try{localStorage.removeItem(BKEY);}catch(e){} render(); uiAlert('Dernière réception annulée.'); });
     });
@@ -1736,12 +1736,12 @@ function exportEnc(){
     var env=JSON.parse(localStorage.getItem(LKEY)); env.app='carnet-de-classe'; env.exportedAt=Date.now();
     download('carnet-de-classe-'+isoToday()+'.carnet',JSON.stringify(env),'application/octet-stream');
     U.lastExport=Date.now(); saveUI(); render();
-    uiAlert('Export chiffré créé. Range-le sur Nuage (apps.education.fr). Il faudra le code actuel pour l’ouvrir.');
+    uiAlert('Export chiffré créé. Range-le sur Nuage (apps.education.fr). Il faudra le mot de passe actuel pour l’ouvrir.');
   });
 }
 function importFile(text){
   var o; try{o=JSON.parse(text);}catch(e){uiAlert('Fichier non reconnu.');return;}
-  if(isEnv(o)){ openEnv(o,'Code du fichier',function(doc){ previewAndApply(doc,'import'); }); return; }
+  if(isEnv(o)){ openEnv(o,'Mot de passe du fichier',function(doc){ previewAndApply(doc,'import'); }); return; }
   if(o&&Array.isArray(o.classes)){ /* ancienne sauvegarde .json en clair (version 1) */
     previewAndApply({app:'carnet-de-classe',v:1,state:o,meta:null},'import'); return;
   }
@@ -1912,7 +1912,7 @@ function syncRecvStart(code,attempt){
           try{ conn.send({t:'ack'}); }catch(e){}
           setTimeout(function(){ try{peer.destroy();}catch(e){} },1500);
           closeModal();
-          openEnv(env,'Code de l’autre appareil',function(doc){ previewAndApply(doc,'sync'); });
+          openEnv(env,'Mot de passe de l’autre appareil',function(doc){ previewAndApply(doc,'sync'); });
         }
       });
       conn.on('close',function(){ if(!sync.done) syncFail('closed'); });
