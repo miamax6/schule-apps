@@ -6,3 +6,4 @@
 *.docx
 sauvegardes/
 .DS_Store
+*.carnet
