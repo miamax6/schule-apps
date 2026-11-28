@@ -376,6 +376,7 @@ var U=loadUI(); U.theme=U.theme||'auto';
 function saveUI(){try{localStorage.setItem(UIKEY,JSON.stringify(U));}catch(e){}}
 function blankState(){return {classes:[],cur:null,data:{},comments:[]};}
 var S=blankState(), META={}, CK=null, SALT=null, IT=PBKDF2_IT, unlocked=false, hiddenAt=0;
+var PW=null; /* mot de passe gardé en mémoire tant que l'appli est déverrouillée (jamais stocké) : permet de recevoir sans ressaisie d'un appareil qui a le même mot de passe */
 function normalize(){
   S.classes=S.classes||[]; S.data=S.data||{}; S.comments=S.comments||[];
   S.sessions=S.sessions||{}; S.skipped=S.skipped||{};
@@ -445,8 +446,14 @@ function openEnv(env,title,cb){
         .then(function(doc){busy(false); cb(doc);},function(){busy(false); ask(true);});
     },'Déchiffrer',null,true);
   }
-  if(sameSalt(env)&&CK) decryptEnv(env,CK).then(cb,function(){ask(false);});
-  else ask(false);
+  if(sameSalt(env)&&CK){ decryptEnv(env,CK).then(cb,function(){ask(false);}); return; }
+  if(PW){
+    busy('Déchiffrement…');
+    deriveKey(PW,b64d(env.salt),env.it).then(function(k){return decryptEnv(env,k);})
+      .then(function(doc){busy(false); cb(doc);},function(){busy(false); ask(false);});
+    return;
+  }
+  ask(false);
 }
 
 /* ---------- Suivi des modifications (id + updatedAt + deletedAt) ----------
@@ -1592,7 +1599,7 @@ function doSetup(){
   busy('Chiffrement…');
   var old=localStorage.getItem(OLDKEY), salt=rnd(16);
   deriveKey(a,salt,PBKDF2_IT).then(function(k){
-    CK=k; SALT=salt; IT=PBKDF2_IT;
+    CK=k; SALT=salt; IT=PBKDF2_IT; PW=a;
     S=blankState();
     if(old){ try{ S=JSON.parse(old)||blankState(); }catch(e){ S=blankState(); } if(S.theme&&U.theme==='auto'){U.theme=S.theme;} }
     normalize(); META={}; unlocked=true;
@@ -1611,7 +1618,7 @@ function doSetup(){
     U.installedAt=U.installedAt||Date.now(); saveUI();
     busy(false); startApp();
   }).catch(function(e){
-    busy(false); unlocked=false; CK=null;
+    busy(false); unlocked=false; CK=null; PW=null;
     showLock('setup','Échec du chiffrement ('+(e&&e.message||e)+'). Tes données en clair n’ont pas été effacées.');
   });
 }
@@ -1622,7 +1629,7 @@ function doUnlock(){
   busy('Vérification du mot de passe…');
   var salt=b64d(env.salt), key;
   deriveKey(a,salt,env.it).then(function(k){key=k; return decryptEnv(env,k);}).then(function(doc){
-    CK=key; SALT=salt; IT=env.it;
+    CK=key; SALT=salt; IT=env.it; PW=a;
     S=doc.state||blankState(); META=doc.meta||{}; normalize();
     busy(false); startApp();
   },function(){ busy(false); showLock('unlock','Mot de passe incorrect.'); });
@@ -1630,7 +1637,7 @@ function doUnlock(){
 function lockNow(){
   if(!unlocked) return;
   persist().then(function(){
-    unlocked=false; CK=null; S=blankState(); META={}; undoStack=[]; closeModal();
+    unlocked=false; CK=null; PW=null; S=blankState(); META={}; undoStack=[]; closeModal();
     document.getElementById('main').innerHTML=''; document.getElementById('print').innerHTML='';
     syncStop(); showLock('unlock');
   });
@@ -1655,7 +1662,7 @@ function doChangeCode(){
   var env=JSON.parse(localStorage.getItem(LKEY));
   deriveKey(o,b64d(env.salt),env.it).then(function(k){return decryptEnv(env,k);}).then(function(){
     var salt=rnd(16);
-    return deriveKey(a,salt,PBKDF2_IT).then(function(k){ CK=k; SALT=salt; IT=PBKDF2_IT; return persist(); });
+    return deriveKey(a,salt,PBKDF2_IT).then(function(k){ CK=k; SALT=salt; IT=PBKDF2_IT; PW=a; return persist(); });
   }).then(function(){ busy(false); closeModal(); uiAlert('Mot de passe changé. Pense à faire un nouvel export : les anciens exports gardent l’ancien mot de passe.'); },
   function(){ busy(false); er.textContent='Mot de passe actuel incorrect.'; });
 }
@@ -1663,7 +1670,7 @@ function wipeAll(){
   uiPrompt('Tout effacer','Toutes les données de cet appareil seront supprimées définitivement. Écris EFFACER pour confirmer.','',function(v){
     if((v||'').trim().toUpperCase()!=='EFFACER') return;
     [LKEY,BKEY,OLDKEY].forEach(function(k){try{localStorage.removeItem(k);}catch(e){}});
-    unlocked=false; CK=null; S=blankState(); META={}; closeModal();
+    unlocked=false; CK=null; PW=null; S=blankState(); META={}; closeModal();
     document.getElementById('main').innerHTML=''; showLock('setup');
   },'Effacer');
 }
